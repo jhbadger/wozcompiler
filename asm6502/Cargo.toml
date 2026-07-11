@@ -1,0 +1,12 @@
+[package]
+name = "asm6502"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "asm6502"
+path = "src/main.rs"
+
+[lib]
+name = "asm6502"
+path = "src/lib.rs"

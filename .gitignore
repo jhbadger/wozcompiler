@@ -3,4 +3,5 @@
 *.o
 *.bin
 *.dsk
+!/dskbuild/templates/*.dsk
 .DS_Store

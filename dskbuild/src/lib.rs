@@ -3,7 +3,8 @@
 //! Starts from an existing blank, formatted DOS 3.3 disk image (system
 //! tracks 0-2 already contain the DOS boot loader/RWTS -- this tool does
 //! not author that boot code) and adds/replaces files in the catalog and
-//! free sector space. Mirrors what tools like AppleCommander do.
+//! free sector space. Mirrors what tools like AppleCommander do. The
+//! template lives at dskbuild/templates/blank_dos33.dsk.
 //!
 //! Rust port of the verified `dskbuild/dos33.py` prototype; see that file's
 //! history for the format details this was validated against (booted and

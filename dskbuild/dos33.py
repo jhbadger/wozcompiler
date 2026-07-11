@@ -5,12 +5,11 @@ Prototype DOS 3.3 .dsk builder (milestone-3 smoke test / dskbuild prototype).
 Starts from an existing blank, formatted DOS 3.3 disk image (system tracks
 0-2 already contain the DOS boot loader/RWTS -- we do not hand-author that
 boot code) and adds a binary (BSAVE/BRUN-style) file to the catalog and
-free sector space. This mirrors what tools like AppleCommander do.
+free sector space. This mirrors what tools like AppleCommander do. The
+template lives at dskbuild/templates/blank_dos33.dsk.
 
 This is a throwaway prototype to validate the on-disk format end-to-end;
-the real `dskbuild` tool will be a Rust port of this logic (see plan
-milestone 3), plus its own story for sourcing/licensing the system tracks
-of the template image before it's a redistributable tool.
+the real `dskbuild` tool is the Rust port of this logic in src/.
 """
 import sys
 from pathlib import Path

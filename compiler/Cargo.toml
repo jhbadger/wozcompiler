@@ -1,0 +1,8 @@
+[package]
+name = "wozc"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "wozc"
+path = "src/main.rs"

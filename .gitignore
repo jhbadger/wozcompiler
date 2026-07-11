@@ -1,0 +1,6 @@
+/target
+/build
+*.o
+*.bin
+*.dsk
+.DS_Store

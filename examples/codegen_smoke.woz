@@ -1,0 +1,50 @@
+// Codegen integration test: exercises arithmetic (+ - * /), a for-loop,
+// a function call with a parameter and return value, and if/else with a
+// comparison, then prints the final result as a single letter so the
+// answer is human-verifiable by eye when booted.
+//
+// Expected trace:
+//   sum      = 1+2+3+4+5           = 15
+//   product  = 3 * 4               = 12
+//   quotient = 20 / 4              = 5
+//   diff     = 10 - 3              = 7
+//   total    = add(sum, product)   = 27
+//   total    = total + quotient    = 32
+//   total    = total - diff        = 25
+//   if (total == 25) is TRUE, so total stays 25
+//   prints 'A' + 25 = 'Z'
+
+byte total;
+
+fn add(byte lhs, byte rhs) -> byte {
+    return lhs + rhs;
+}
+
+fn main() {
+    byte sum = 0;
+    for (i = 1 to 5) {
+        sum = sum + i;
+    }
+
+    byte product = 3 * 4;
+    byte quotient = 20 / 4;
+    byte diff = 10 - 3;
+
+    total = add(sum, product);
+    total = total + quotient;
+    total = total - diff;
+
+    if (total == 25) {
+        total = total;
+    } else {
+        total = 0;
+    }
+
+    asm {
+        LDA total
+        CLC
+        ADC #65
+        ORA #$80
+        JSR $FDED
+    }
+}

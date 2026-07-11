@@ -1,0 +1,65 @@
+// Flagship demo: a hi-res ball bouncing off all four screen edges, with
+// distinct beep tones for horizontal vs. vertical bounces. Exercises the
+// full toolchain: globals, functions, arithmetic, nested for-loops,
+// if/else, hi-res graphics, and sound, with no new builtins needed.
+
+byte bx;
+byte by;
+byte x_dir;
+byte y_dir;
+
+fn draw_ball() {
+    for (dx = 0 to 2) {
+        for (dy = 0 to 2) {
+            hplot(bx + dx, by + dy);
+        }
+    }
+}
+
+fn main() {
+    hgr();
+    hcolor(1);
+
+    bx = 50;
+    by = 50;
+    x_dir = 0;
+    y_dir = 0;
+
+    for (frame = 0 to 199) {
+        hclear();
+
+        if (x_dir == 0) {
+            bx = bx + 1;
+        } else {
+            bx = bx - 1;
+        }
+
+        if (bx == 0) {
+            x_dir = 0;
+            beep(40, 40);
+        } else {
+            if (bx == 176) {
+                x_dir = 1;
+                beep(40, 40);
+            }
+        }
+
+        if (y_dir == 0) {
+            by = by + 1;
+        } else {
+            by = by - 1;
+        }
+
+        if (by == 0) {
+            y_dir = 0;
+            beep(80, 40);
+        } else {
+            if (by == 188) {
+                y_dir = 1;
+                beep(80, 40);
+            }
+        }
+
+        draw_ball();
+    }
+}

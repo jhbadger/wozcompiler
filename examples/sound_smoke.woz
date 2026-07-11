@@ -1,0 +1,25 @@
+// beep() integration test: a high short beep, a pause, a low long beep,
+// a pause, then a 3-note rising chirp. Audio can't be verified visually
+// -- listen and report back what you hear.
+
+fn pause() {
+    asm {
+        LDX #0
+        LDY #0
+    pause_loop:
+        DEX
+        BNE pause_loop
+        DEY
+        BNE pause_loop
+    }
+}
+
+fn main() {
+    beep(20, 80);
+    pause();
+    beep(200, 200);
+    pause();
+    beep(100, 30);
+    beep(80, 30);
+    beep(60, 30);
+}

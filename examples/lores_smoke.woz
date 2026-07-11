@@ -1,0 +1,39 @@
+// Lo-res graphics integration test: draws 4 distinctly-colored 3x3 corner
+// blocks, a diagonal from top-left to bottom-right, and a cross in the
+// middle. Visually checks the row-address table (no swapped/garbled rows)
+// and nibble packing (no glitches along the diagonal where even/odd rows
+// share a byte).
+
+fn main() {
+    gr();
+    cls(0);
+
+    color(9);
+    hlin(0, 2, 0);
+    hlin(0, 2, 1);
+    hlin(0, 2, 2);
+
+    color(12);
+    hlin(37, 39, 0);
+    hlin(37, 39, 1);
+    hlin(37, 39, 2);
+
+    color(2);
+    hlin(0, 2, 37);
+    hlin(0, 2, 38);
+    hlin(0, 2, 39);
+
+    color(13);
+    hlin(37, 39, 37);
+    hlin(37, 39, 38);
+    hlin(37, 39, 39);
+
+    color(15);
+    for (i = 0 to 39) {
+        plot(i, i);
+    }
+
+    color(6);
+    hlin(10, 29, 20);
+    vlin(10, 29, 20);
+}

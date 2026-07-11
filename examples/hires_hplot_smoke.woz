@@ -1,0 +1,26 @@
+// Hi-res hplot-only integration test (no hline yet): 3x3 pixel blocks at
+// each corner of the reachable canvas, plus a diagonal from (0,0) to
+// (191,191). Visually checks the 192-row address table and bit/column
+// math before hline gets built on top of it.
+
+fn corner(byte cx, byte cy) {
+    for (dx = 0 to 2) {
+        for (dy = 0 to 2) {
+            hplot(cx + dx, cy + dy);
+        }
+    }
+}
+
+fn main() {
+    hgr();
+    hcolor(1);
+
+    corner(0, 0);
+    corner(180, 0);
+    corner(0, 185);
+    corner(180, 185);
+
+    for (i = 0 to 191) {
+        hplot(i, i);
+    }
+}

@@ -1,0 +1,20 @@
+// Hi-res hline integration test: an 8-ray star from center (100,96)
+// covering horizontal (ady=0), vertical (dx=0), both 45-degree diagonals
+// (ady==dx, the shallow/steep boundary), and distinct shallow/steep
+// rays in both the up and down directions -- the full set of cases the
+// axis-swap Bresenham branches on.
+
+fn main() {
+    hgr();
+    hcolor(1);
+
+    hline(20, 96, 180, 96);
+    hline(100, 10, 100, 180);
+    hline(20, 16, 180, 176);
+    hline(20, 176, 180, 16);
+
+    hline(100, 96, 180, 126);
+    hline(100, 96, 180, 66);
+    hline(100, 96, 130, 176);
+    hline(100, 96, 130, 16);
+}

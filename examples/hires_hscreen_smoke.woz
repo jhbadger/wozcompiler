@@ -1,0 +1,22 @@
+// hscreen() page-flip test: draws a star on page 1, then flips display
+// and draw target to page 2, clears it with hclear(), and draws a
+// distinct small mark there. Final screen should be clean black with
+// just the corner mark -- no star, no leftover noise.
+
+fn main() {
+    hgr();
+    hcolor(1);
+
+    hline(20, 96, 180, 96);
+    hline(100, 10, 100, 180);
+    hline(20, 16, 180, 176);
+    hline(20, 176, 180, 16);
+
+    hscreen(1);
+    hclear();
+    hcolor(1);
+    hplot(10, 10);
+    hplot(11, 10);
+    hplot(10, 11);
+    hplot(11, 11);
+}

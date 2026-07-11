@@ -1,0 +1,42 @@
+// Parser smoke test: not yet compiled to 6502 (that's milestone 4).
+// Exercises globals, arrays, if/else, while, for, calls, and the asm
+// escape hatch.
+
+byte x = 20;
+byte y = 20;
+byte dx = 1;
+byte trail[4];
+
+fn beep(byte pitch) {
+    asm {
+        LDA pitch
+        STA $C030
+    }
+}
+
+fn step() -> byte {
+    if (x == 0) {
+        dx = 1;
+    } else {
+        if (x == 39) {
+            dx = 0;
+        } else {
+            dx = dx;
+        }
+    }
+    x = x + dx;
+    return x;
+}
+
+fn main() {
+    trail[0] = x;
+
+    while (y < 40) {
+        y = y + 1;
+    }
+
+    for (i = 0 to 3) {
+        trail[i] = step();
+        beep(i);
+    }
+}

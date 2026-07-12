@@ -1,0 +1,34 @@
+// Hi-res sprite system integration test: a 5x5 "+" cross moves
+// horizontally 1 pixel at a time from x=10 to x=60, crossing many
+// non-byte-aligned positions (x is not a multiple of 7 almost anywhere
+// in this range), over a background of 4 horizontal lines including one
+// it passes directly through. If sub-byte-aligned addressing were wrong,
+// the cross would appear torn/shifted/garbled at most positions; if
+// save-under were broken, it would leave a trail of crosses and erase
+// holes in the background line.
+
+byte hcross[27] = {
+    5, 5,
+    255, 255, 1, 255, 255,
+    255, 255, 1, 255, 255,
+    1, 1, 1, 1, 1,
+    255, 255, 1, 255, 255,
+    255, 255, 1, 255, 255
+};
+byte hcrossbuf[25];
+
+fn main() {
+    hgr();
+    hcolor(1);
+    hline(0, 20, 200, 20);
+    hline(0, 40, 200, 40);
+    hline(0, 60, 200, 60);
+    hline(0, 80, 200, 80);
+
+    sprite_hdraw(10, 58, lo(hcross), hi(hcross), lo(hcrossbuf), hi(hcrossbuf));
+
+    for (i = 0 to 49) {
+        sprite_herase(i + 10, 58, lo(hcross), hi(hcross), lo(hcrossbuf), hi(hcrossbuf));
+        sprite_hdraw(i + 11, 58, lo(hcross), hi(hcross), lo(hcrossbuf), hi(hcrossbuf));
+    }
+}

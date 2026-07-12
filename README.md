@@ -44,9 +44,10 @@ prompt instead).
 ## The language
 
 `byte`/`int`/`bool` types (`int` is parsed but not yet supported by codegen —
-see Limitations), fixed-size arrays, globals, non-recursive functions,
-`if`/`else`, `while`, counted `for`, and an `asm { ... }` escape hatch for
-hand-written 6502 where you need it:
+see Limitations), fixed-size arrays (including array-literal initializers,
+global scope only: `byte sprite[4] = {1, 1, 0, 1};`), globals, non-recursive
+functions, `if`/`else`, `while`, counted `for`, and an `asm { ... }` escape
+hatch for hand-written 6502 where you need it:
 
 ```c
 byte total;
@@ -84,6 +85,45 @@ Always linked in from `runtime/*.s`:
 | **Lo-res** (`runtime/lores.s`) | `gr()`, `cls(c)`, `color(c)`, `plot(x,y)`, `hlin(x1,x2,y)`, `vlin(y1,y2,x)` |
 | **Hi-res** (`runtime/hires.s`) | `hgr()`, `hclear()`, `hcolor(c)`, `hplot(x,y)`, `hline(x1,y1,x2,y2)` (Bresenham), `hscreen(page)` |
 | **Sound** (`runtime/sound.s`) | `beep(freq, duration)` |
+| **Sprites** | `sprite_draw`/`sprite_erase` (lo-res), `sprite_hdraw`/`sprite_herase` (hi-res) — see below |
+
+### Sprites
+
+Software sprites with save-under background restore (the Apple II has no
+hardware sprites). A sprite is a plain byte array literal, self-describing:
+`{width, height, pixel0, pixel1, ...}` row-major, one byte per pixel
+(0-15 for lo-res color / 0-1 for hi-res on-off, or `255` for a transparent
+pixel that lets the background show through). Pass sprite/save-buffer data
+to the draw/erase builtins via `lo(name)`/`hi(name)`, which split a global
+array's address into its low/high bytes at compile time (the language has
+no pointer type of its own yet):
+
+```c
+byte cross[27] = {
+    5, 5,
+    255,255,15,255,255,
+    255,255,15,255,255,
+    15,15,15,15,15,
+    255,255,15,255,255,
+    255,255,15,255,255
+};
+byte crossbuf[25];   // >= width*height bytes
+
+fn main() {
+    gr();
+    sprite_draw(10, 10, lo(cross), hi(cross), lo(crossbuf), hi(crossbuf));
+    // move it:
+    sprite_erase(10, 10, lo(cross), hi(cross), lo(crossbuf), hi(crossbuf));
+    sprite_draw(11, 10, lo(cross), hi(cross), lo(crossbuf), hi(crossbuf));
+}
+```
+
+`sprite_hdraw`/`sprite_herase` (hi-res) take the same argument shape and give
+true 1-pixel horizontal positioning (not snapped to 7-pixel byte columns),
+implemented via per-pixel `hplot()` calls rather than a byte-level
+shift-and-OR blit — simpler and lower-risk than the classic technique, at
+the cost of being slower for large sprites. Max sprite size is 255 pixels
+(width×height) for both modes.
 
 ## Project layout
 

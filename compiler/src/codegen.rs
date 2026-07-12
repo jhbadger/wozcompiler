@@ -56,6 +56,50 @@ fn builtins() -> Vec<(&'static str, Vec<(&'static str, Type)>)> {
             ],
         ),
         ("beep", vec![("freq", Type::Byte), ("duration", Type::Byte)]),
+        (
+            "sprite_draw",
+            vec![
+                ("x", Type::Byte),
+                ("y", Type::Byte),
+                ("sprite_lo", Type::Byte),
+                ("sprite_hi", Type::Byte),
+                ("savebuf_lo", Type::Byte),
+                ("savebuf_hi", Type::Byte),
+            ],
+        ),
+        (
+            "sprite_erase",
+            vec![
+                ("x", Type::Byte),
+                ("y", Type::Byte),
+                ("sprite_lo", Type::Byte),
+                ("sprite_hi", Type::Byte),
+                ("savebuf_lo", Type::Byte),
+                ("savebuf_hi", Type::Byte),
+            ],
+        ),
+        (
+            "sprite_hdraw",
+            vec![
+                ("x", Type::Byte),
+                ("y", Type::Byte),
+                ("sprite_lo", Type::Byte),
+                ("sprite_hi", Type::Byte),
+                ("savebuf_lo", Type::Byte),
+                ("savebuf_hi", Type::Byte),
+            ],
+        ),
+        (
+            "sprite_herase",
+            vec![
+                ("x", Type::Byte),
+                ("y", Type::Byte),
+                ("sprite_lo", Type::Byte),
+                ("sprite_hi", Type::Byte),
+                ("savebuf_lo", Type::Byte),
+                ("savebuf_hi", Type::Byte),
+            ],
+        ),
     ]
 }
 
@@ -67,13 +111,19 @@ pub fn generate(program: &Program) -> Result<String, String> {
 
 struct Codegen {
     code: String,
+    /// Compile-time-constant data (currently: global array literals),
+    /// emitted as `.byte` tables at the end of the CODE segment. Kept
+    /// separate from `code` so it can be appended after every function
+    /// and the runtime helpers, never in a straight-line fall-through
+    /// path (every function/entry routine ends in RTS, so nothing ever
+    /// executes into this data).
+    rodata: String,
     bss: String,
     label_counter: usize,
     temp_depth: usize,
     current_func: String,
     reserved_in_func: HashSet<String>,
     func_sigs: HashMap<String, Vec<(String, Type)>>,
-    globals: HashSet<String>,
     builtin_names: HashSet<String>,
 }
 
@@ -81,13 +131,13 @@ impl Codegen {
     fn new() -> Self {
         Codegen {
             code: String::new(),
+            rodata: String::new(),
             bss: String::new(),
             label_counter: 0,
             temp_depth: 0,
             current_func: String::new(),
             reserved_in_func: HashSet::new(),
             func_sigs: HashMap::new(),
-            globals: HashSet::new(),
             builtin_names: HashSet::new(),
         }
     }
@@ -101,8 +151,8 @@ impl Codegen {
             }
         }
         format!(
-            "{imports}\n.setcpu \"6502\"\n\n.segment \"CODE\"\n\nstart:\n{}\n.segment \"BSS\"\n{}",
-            self.code, self.bss
+            "{imports}\n.setcpu \"6502\"\n\n.segment \"CODE\"\n\nstart:\n{}{}\n.segment \"BSS\"\n{}",
+            self.code, self.rodata, self.bss
         )
     }
 
@@ -132,6 +182,50 @@ impl Codegen {
 
     fn reserve_bss(&mut self, label: &str, size: usize) {
         self.bss.push_str(&format!("{label}: .res {size}\n"));
+    }
+
+    /// Emits a global array-literal initializer as `.byte` data in the
+    /// CODE segment. Elements must be integer literals (a compile-time
+    /// constant subset) -- ca65/asm6502 `.byte` operands must be
+    /// resolvable at assembly time, and this is the only case our
+    /// language actually needs (sprite/table data), so a general
+    /// constant-folding expression evaluator isn't worth building yet.
+    fn emit_array_literal_global(&mut self, vd: &VarDecl, items: &[Expr]) -> Result<(), String> {
+        let Type::Array(inner, declared_len) = &vd.ty else {
+            return Err(format!(
+                "'{}': array-literal initializer requires an array type",
+                vd.name
+            ));
+        };
+        if !matches!(inner.as_ref(), Type::Byte | Type::Bool) {
+            return Err(format!(
+                "'{}': array-literal initializers only support byte/bool element types",
+                vd.name
+            ));
+        }
+        if items.len() != *declared_len {
+            return Err(format!(
+                "'{}': array literal has {} element(s), but the declared size is {}",
+                vd.name,
+                items.len(),
+                declared_len
+            ));
+        }
+        let mut values = Vec::with_capacity(items.len());
+        for item in items {
+            match item {
+                Expr::IntLiteral(v) => values.push((*v as i64) & 0xFF),
+                _ => {
+                    return Err(format!(
+                        "'{}': array literal elements must be integer literals",
+                        vd.name
+                    ))
+                }
+            }
+        }
+        let bytes = values.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
+        self.rodata.push_str(&format!("{}:\n    .byte {bytes}\n", vd.name));
+        Ok(())
     }
 
     // ---- type checking (v1: byte/bool only) ----
@@ -175,6 +269,11 @@ impl Codegen {
             );
             self.builtin_names.insert(name.to_string());
         }
+        // lo/hi are compile-time address-of pseudo-functions (see
+        // gen_expr's Expr::Call handling), not real callables with a
+        // func_sigs entry -- still reserved so user code can't shadow them.
+        self.builtin_names.insert("lo".to_string());
+        self.builtin_names.insert("hi".to_string());
 
         for decl in &program.decls {
             if let Decl::Func(f) = decl {
@@ -195,9 +294,15 @@ impl Codegen {
         for decl in &program.decls {
             if let Decl::Var(vd) = decl {
                 Self::check_identifier(&vd.name)?;
-                let size = Self::storage_size(&vd.ty)?;
-                self.reserve_bss(&vd.name, size);
-                self.globals.insert(vd.name.clone());
+                if let Some(Initializer::ArrayLiteral(items)) = &vd.init {
+                    // Compile-time-constant data: lives as `.byte` in the
+                    // CODE segment, not BSS -- no reservation, no runtime
+                    // init needed (the .byte data *is* the value).
+                    self.emit_array_literal_global(vd, items)?;
+                } else {
+                    let size = Self::storage_size(&vd.ty)?;
+                    self.reserve_bss(&vd.name, size);
+                }
             }
         }
 
@@ -213,12 +318,15 @@ impl Codegen {
         self.reserve_bss("wozc_div_rem", 1);
 
         // Entry routine: zero-initialize (or run initializers for) every
-        // global, deterministically -- BSS storage on real hardware is
-        // not guaranteed to start zeroed.
+        // BSS global, deterministically -- BSS storage on real hardware
+        // is not guaranteed to start zeroed. Array-literal globals live
+        // as CODE-segment .byte data (see above) and need no runtime
+        // init at all.
         for decl in &program.decls {
             if let Decl::Var(vd) = decl {
                 match &vd.init {
-                    Some(init) => {
+                    Some(Initializer::ArrayLiteral(_)) => {}
+                    Some(Initializer::Expr(init)) => {
                         self.gen_expr(init)?;
                         self.line(format!("STA {}", vd.name));
                     }
@@ -294,9 +402,18 @@ impl Codegen {
         match stmt {
             Stmt::VarDecl(vd) => {
                 self.declare_local(&vd.name, &vd.ty)?;
-                if let Some(init) = &vd.init {
-                    self.gen_expr(init)?;
-                    self.line(format!("STA {}", vd.name));
+                match &vd.init {
+                    Some(Initializer::ArrayLiteral(_)) => {
+                        return Err(format!(
+                            "'{}': array-literal initializers are only supported on global variables",
+                            vd.name
+                        ))
+                    }
+                    Some(Initializer::Expr(init)) => {
+                        self.gen_expr(init)?;
+                        self.line(format!("STA {}", vd.name));
+                    }
+                    None => {}
                 }
                 Ok(())
             }
@@ -440,6 +557,21 @@ impl Codegen {
                 Ok(())
             }
             Expr::Call(name, args) => {
+                // lo(sym)/hi(sym): compile-time address-of, not a real
+                // call -- emits the low/high byte of sym's address
+                // directly. This is how array data (e.g. sprite bitmaps
+                // authored via array literals) gets passed to builtins
+                // that need a runtime pointer, since the language has no
+                // pointer type of its own (no 16-bit support yet).
+                if (name == "lo" || name == "hi") && args.len() == 1 {
+                    if let Expr::Ident(target) = &args[0] {
+                        let op = if name == "lo" { "<" } else { ">" };
+                        self.line(format!("LDA #{op}{target}"));
+                        return Ok(());
+                    }
+                    return Err(format!("{name}(...) requires a plain identifier argument"));
+                }
+
                 let sig_len = self
                     .func_sigs
                     .get(name)
@@ -673,5 +805,44 @@ mod tests {
         assert!(asm.contains("start:"));
         assert!(asm.contains(".proc main"));
         assert!(asm.contains(".segment \"BSS\""));
+    }
+
+    #[test]
+    fn array_literal_emits_rodata_not_bss() {
+        let asm = compile("byte sprite[4] = {1, 1, 0, 1}; fn main() { }").unwrap();
+        assert!(asm.contains("sprite:\n    .byte 1, 1, 0, 1"));
+        assert!(!asm.contains("sprite: .res"));
+    }
+
+    #[test]
+    fn rejects_array_literal_size_mismatch() {
+        let err = compile("byte sprite[3] = {1, 1, 0, 1}; fn main() { }").unwrap_err();
+        assert!(err.contains("4 element(s)"), "unexpected error: {err}");
+        assert!(err.contains("declared size is 3"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn rejects_array_literal_on_local_var() {
+        let err = compile("fn main() { byte sprite[2] = {1, 0}; }").unwrap_err();
+        assert!(err.contains("only supported on global variables"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn rejects_non_literal_array_elements() {
+        let err = compile("byte n; byte sprite[2] = {n, 0}; fn main() { }").unwrap_err();
+        assert!(err.contains("must be integer literals"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn lo_hi_emit_address_bytes() {
+        let asm = compile("byte sprite[2] = {1, 0}; fn main() { byte n = lo(sprite); n = hi(sprite); }").unwrap();
+        assert!(asm.contains("LDA #<sprite"), "missing lo(): {asm}");
+        assert!(asm.contains("LDA #>sprite"), "missing hi(): {asm}");
+    }
+
+    #[test]
+    fn rejects_redefining_lo_hi() {
+        let err = compile("fn lo(byte n) {} fn main() {}").unwrap_err();
+        assert!(err.contains("reserved builtin"), "unexpected error: {err}");
     }
 }

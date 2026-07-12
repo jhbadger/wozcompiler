@@ -134,12 +134,29 @@ impl Parser {
         }
 
         let init = if self.eat(&TokenKind::Assign) {
-            Some(self.parse_expr()?)
+            if self.check(&TokenKind::LBrace) {
+                Some(Initializer::ArrayLiteral(self.parse_array_literal()?))
+            } else {
+                Some(Initializer::Expr(self.parse_expr()?))
+            }
         } else {
             None
         };
 
         Ok(VarDecl { ty, name, init })
+    }
+
+    fn parse_array_literal(&mut self) -> Result<Vec<Expr>, ParseError> {
+        self.expect(TokenKind::LBrace, "'{'")?;
+        let mut items = Vec::new();
+        if !self.check(&TokenKind::RBrace) {
+            items.push(self.parse_expr()?);
+            while self.eat(&TokenKind::Comma) {
+                items.push(self.parse_expr()?);
+            }
+        }
+        self.expect(TokenKind::RBrace, "'}' after array literal")?;
+        Ok(items)
     }
 
     fn parse_param(&mut self) -> Result<Param, ParseError> {
@@ -484,7 +501,7 @@ mod tests {
             vec![Decl::Var(VarDecl {
                 ty: Type::Byte,
                 name: "x".into(),
-                init: Some(Expr::IntLiteral(10)),
+                init: Some(Initializer::Expr(Expr::IntLiteral(10))),
             })]
         );
     }
@@ -503,6 +520,24 @@ mod tests {
     }
 
     #[test]
+    fn parses_array_literal_initializer() {
+        let prog = parse_src("byte sprite[4] = {1, 1, 0, 1};");
+        assert_eq!(
+            prog.decls,
+            vec![Decl::Var(VarDecl {
+                ty: Type::Array(Box::new(Type::Byte), 4),
+                name: "sprite".into(),
+                init: Some(Initializer::ArrayLiteral(vec![
+                    Expr::IntLiteral(1),
+                    Expr::IntLiteral(1),
+                    Expr::IntLiteral(0),
+                    Expr::IntLiteral(1),
+                ])),
+            })]
+        );
+    }
+
+    #[test]
     fn parses_expr_precedence() {
         let prog = parse_src("byte x = 1 + 2 * 3;");
         let Decl::Var(vd) = &prog.decls[0] else {
@@ -510,7 +545,7 @@ mod tests {
         };
         assert_eq!(
             vd.init,
-            Some(Expr::Binary(
+            Some(Initializer::Expr(Expr::Binary(
                 BinOp::Add,
                 Box::new(Expr::IntLiteral(1)),
                 Box::new(Expr::Binary(
@@ -518,7 +553,7 @@ mod tests {
                     Box::new(Expr::IntLiteral(2)),
                     Box::new(Expr::IntLiteral(3)),
                 )),
-            ))
+            )))
         );
     }
 

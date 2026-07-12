@@ -28,7 +28,15 @@ pub enum Decl {
 pub struct VarDecl {
     pub ty: Type,
     pub name: String,
-    pub init: Option<Expr>,
+    pub init: Option<Initializer>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Initializer {
+    Expr(Expr),
+    /// `{v0, v1, ...}` -- only valid on a global array declaration, and
+    /// only element count must match the declared array length.
+    ArrayLiteral(Vec<Expr>),
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -33,9 +33,13 @@
 
 .setcpu "6502"
 
-.export hgr, hcolor, hplot, hscreen, hline, hclear
+.export hgr, hcolor, hplot, hscreen, hline, hclear, sprite_hdraw, sprite_herase
 .export hcolor_c, hplot_x, hplot_y, hscreen_page
 .export hline_x1, hline_y1, hline_x2, hline_y2
+.export sprite_hdraw_x, sprite_hdraw_y, sprite_hdraw_sprite_lo, sprite_hdraw_sprite_hi
+.export sprite_hdraw_savebuf_lo, sprite_hdraw_savebuf_hi
+.export sprite_herase_x, sprite_herase_y, sprite_herase_sprite_lo, sprite_herase_sprite_hi
+.export sprite_herase_savebuf_lo, sprite_herase_savebuf_hi
 
 .segment "CODE"
 
@@ -321,6 +325,196 @@ hline_done:
     rts
 .endproc
 
+; wozc_hires_getpixel: in wozc_hgx/wozc_hgy, out A = 0 or 1 (the pixel bit
+; currently at that screen position). Mirrors hplot's own addressing
+; computation exactly (same row-table lookup, same column/bit split via
+; wozc_hires_div7), just reading instead of merging/writing.
+.proc wozc_hires_getpixel
+    lda wozc_hgx
+    jsr wozc_hires_div7
+
+    ldx wozc_hgy
+    lda wozc_hires_row_lo,x
+    clc
+    adc wozc_hires_col
+    sta hgp_ld+1
+    lda wozc_hires_row_hi,x
+    adc #0
+    clc
+    adc wozc_hires_page_offset
+    sta hgp_ld+2
+
+hgp_ld:
+    lda $ffff
+    ldy wozc_hires_bit
+    and wozc_hires_bitmask,y
+    beq hgp_zero
+    lda #1
+    rts
+hgp_zero:
+    lda #0
+    rts
+.endproc
+
+; Sprite pointer read/write helpers -- see lores.s for why these are
+; plain global labels rather than wrapped in .proc (sprite_hdraw/
+; sprite_herase need to patch their operand bytes directly, a cross-scope
+; reference our assembler doesn't support).
+wozc_hires_sprite_readbyte:
+wozc_hires_sprite_read_ld:
+    lda $ffff,y
+    rts
+
+wozc_hires_savebuf_readbyte:
+wozc_hires_savebuf_read_ld:
+    lda $ffff,y
+    rts
+
+wozc_hires_savebuf_writebyte:
+wozc_hires_savebuf_write_st:
+    sta $ffff,y
+    rts
+
+; sprite_hdraw(x, y, sprite_lo, sprite_hi, savebuf_lo, savebuf_hi): draws
+; a WxH sprite (self-describing: [width_px, height_px, pixels...],
+; row-major, one byte per pixel: 0/1 or 255 for transparent) at hi-res
+; screen position (x, y) in PIXELS (not byte columns) -- true 1-pixel
+; horizontal positioning, via per-pixel hplot() calls rather than a
+; byte-level shift-and-OR blit (see runtime/hires.s commit notes: this
+; reuses hplot's already-validated arbitrary-position addressing instead
+; of a new, much higher-risk byte-shifting routine, at the cost of being
+; slower per pixel for large sprites). Saves the background bit at each
+; covered pixel into savebuf first, so sprite_herase can restore it. Max
+; width_px*height_px is 255 (pixel_index is a byte).
+.proc sprite_hdraw
+    lda sprite_hdraw_sprite_lo
+    sta wozc_hires_sprite_read_ld+1
+    lda sprite_hdraw_sprite_hi
+    sta wozc_hires_sprite_read_ld+2
+    lda sprite_hdraw_savebuf_lo
+    sta wozc_hires_savebuf_write_st+1
+    lda sprite_hdraw_savebuf_hi
+    sta wozc_hires_savebuf_write_st+2
+
+    ldy #0
+    jsr wozc_hires_sprite_readbyte
+    sta wozc_hsprite_w
+    ldy #1
+    jsr wozc_hires_sprite_readbyte
+    sta wozc_hsprite_h
+
+    lda #0
+    sta wozc_hsprite_index
+    sta wozc_hsprite_row
+    lda sprite_hdraw_y
+    sta wozc_hsprite_sy
+shd_row_loop:
+    lda wozc_hsprite_row
+    cmp wozc_hsprite_h
+    beq shd_done
+    lda #0
+    sta wozc_hsprite_col
+    lda sprite_hdraw_x
+    sta wozc_hsprite_sx
+shd_col_loop:
+    lda wozc_hsprite_col
+    cmp wozc_hsprite_w
+    beq shd_next_row
+
+    lda wozc_hsprite_sx
+    sta wozc_hgx
+    lda wozc_hsprite_sy
+    sta wozc_hgy
+    jsr wozc_hires_getpixel
+    ldy wozc_hsprite_index
+    jsr wozc_hires_savebuf_writebyte
+
+    lda wozc_hsprite_index
+    clc
+    adc #2
+    tay
+    jsr wozc_hires_sprite_readbyte
+    cmp #$FF
+    beq shd_skip_plot
+    sta hcolor_c
+    lda wozc_hsprite_sx
+    sta hplot_x
+    lda wozc_hsprite_sy
+    sta hplot_y
+    jsr hplot
+shd_skip_plot:
+
+    inc wozc_hsprite_index
+    inc wozc_hsprite_col
+    inc wozc_hsprite_sx
+    jmp shd_col_loop
+shd_next_row:
+    inc wozc_hsprite_row
+    inc wozc_hsprite_sy
+    jmp shd_row_loop
+shd_done:
+    rts
+.endproc
+
+; sprite_herase(x, y, sprite_lo, sprite_hi, savebuf_lo, savebuf_hi):
+; restores the background sprite_hdraw saved at the same (x, y) with the
+; same sprite/savebuf. Only reads the sprite's width/height header.
+.proc sprite_herase
+    lda sprite_herase_sprite_lo
+    sta wozc_hires_sprite_read_ld+1
+    lda sprite_herase_sprite_hi
+    sta wozc_hires_sprite_read_ld+2
+    lda sprite_herase_savebuf_lo
+    sta wozc_hires_savebuf_read_ld+1
+    lda sprite_herase_savebuf_hi
+    sta wozc_hires_savebuf_read_ld+2
+
+    ldy #0
+    jsr wozc_hires_sprite_readbyte
+    sta wozc_hsprite_w
+    ldy #1
+    jsr wozc_hires_sprite_readbyte
+    sta wozc_hsprite_h
+
+    lda #0
+    sta wozc_hsprite_index
+    sta wozc_hsprite_row
+    lda sprite_herase_y
+    sta wozc_hsprite_sy
+she_row_loop:
+    lda wozc_hsprite_row
+    cmp wozc_hsprite_h
+    beq she_done
+    lda #0
+    sta wozc_hsprite_col
+    lda sprite_herase_x
+    sta wozc_hsprite_sx
+she_col_loop:
+    lda wozc_hsprite_col
+    cmp wozc_hsprite_w
+    beq she_next_row
+
+    ldy wozc_hsprite_index
+    jsr wozc_hires_savebuf_readbyte
+    sta hcolor_c
+    lda wozc_hsprite_sx
+    sta hplot_x
+    lda wozc_hsprite_sy
+    sta hplot_y
+    jsr hplot
+
+    inc wozc_hsprite_index
+    inc wozc_hsprite_col
+    inc wozc_hsprite_sx
+    jmp she_col_loop
+she_next_row:
+    inc wozc_hsprite_row
+    inc wozc_hsprite_sy
+    jmp she_row_loop
+she_done:
+    rts
+.endproc
+
 wozc_hires_bitmask:
     .byte $01, $02, $04, $08, $10, $20, $40
 
@@ -368,6 +562,27 @@ wozc_hires_tmp0: .res 1
 wozc_hires_tmp1: .res 1
 wozc_hires_clear_x: .res 1
 wozc_hires_clear_end: .res 1
+wozc_hgx: .res 1
+wozc_hgy: .res 1
+wozc_hsprite_w: .res 1
+wozc_hsprite_h: .res 1
+wozc_hsprite_row: .res 1
+wozc_hsprite_col: .res 1
+wozc_hsprite_sx: .res 1
+wozc_hsprite_sy: .res 1
+wozc_hsprite_index: .res 1
+sprite_hdraw_x: .res 1
+sprite_hdraw_y: .res 1
+sprite_hdraw_sprite_lo: .res 1
+sprite_hdraw_sprite_hi: .res 1
+sprite_hdraw_savebuf_lo: .res 1
+sprite_hdraw_savebuf_hi: .res 1
+sprite_herase_x: .res 1
+sprite_herase_y: .res 1
+sprite_herase_sprite_lo: .res 1
+sprite_herase_sprite_hi: .res 1
+sprite_herase_savebuf_lo: .res 1
+sprite_herase_savebuf_hi: .res 1
 hline_x1: .res 1
 hline_y1: .res 1
 hline_x2: .res 1

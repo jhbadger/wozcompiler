@@ -1,0 +1,36 @@
+// Lo-res sprite system integration test: a 5x5 "+" cross sprite (white,
+// with transparent corners so the striped background should show through)
+// moves diagonally across a multi-colored striped background using
+// save-under erase/draw. If save-under is broken, this leaves a trail of
+// white crosses; if transparency is broken, the corners show black/wrong
+// color instead of the background stripe color.
+
+byte cross[27] = {
+    5, 5,
+    255, 255, 15, 255, 255,
+    255, 255, 15, 255, 255,
+    15, 15, 15, 15, 15,
+    255, 255, 15, 255, 255,
+    255, 255, 15, 255, 255
+};
+byte crossbuf[25];
+
+fn main() {
+    gr();
+    cls(0);
+    color(9);
+    hlin(0, 39, 5);
+    color(12);
+    hlin(0, 39, 15);
+    color(2);
+    hlin(0, 39, 25);
+    color(13);
+    hlin(0, 39, 35);
+
+    sprite_draw(2, 2, lo(cross), hi(cross), lo(crossbuf), hi(crossbuf));
+
+    for (i = 0 to 29) {
+        sprite_erase(i + 2, i + 2, lo(cross), hi(cross), lo(crossbuf), hi(crossbuf));
+        sprite_draw(i + 3, i + 3, lo(cross), hi(cross), lo(crossbuf), hi(crossbuf));
+    }
+}
